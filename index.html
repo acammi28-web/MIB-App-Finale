@@ -391,8 +391,8 @@
 
         // --- LOGICA NOTIFICHE FCM E NATIVE ---
         async function setupFCMNotifications() {
-            // Controlla se siamo in un'app nativa Capacitor
-            const isNative = window.Capacitor && window.Capacitor.isNative;
+            // Controlla in modo sicuro se siamo in un'app nativa Capacitor
+            const isNative = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
 
             // Logica per APP NATIVA ANDROID/IOS
             if (isNative) {
@@ -413,11 +413,8 @@
                     return;
                 }
 
-                // Registra il dispositivo per ottenere il token
-                await PushNotifications.register();
-
-                // Ascolta la generazione del token nativo e salvalo su Firestore
-                PushNotifications.addListener('registration', async (token) => {
+                // 1. PRIMA ci mettiamo in ascolto del token e di eventuali errori
+                await PushNotifications.addListener('registration', async (token) => {
                     console.log("ECCO IL TUO TOKEN NATIVO:", token.value);
                     localStorage.setItem('mib_fcm_token', token.value);
                     if (db && userId) {
@@ -426,6 +423,13 @@
                         }, { merge: true });
                     }
                 });
+
+                await PushNotifications.addListener('registrationError', (err) => {
+                    console.log("ERRORE REGISTRAZIONE NATIVO:", JSON.stringify(err));
+                });
+
+                // 2. DOPO registriamo il dispositivo per ottenere il token
+                await PushNotifications.register();
 
                 PushNotifications.addListener('registrationError', (error) => {
                     console.log("Errore registrazione notifiche native:", error);
