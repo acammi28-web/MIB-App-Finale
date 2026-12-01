@@ -798,6 +798,7 @@
                     updatePresence();
                     setupPresenceListener();
                     setInterval(updatePresence, 60000);
+                    startBackgroundRadar();
                 },
                 (err) => {
                     let msg = `Errore GPS (Codice ${err.code}).`;
@@ -812,20 +813,55 @@
             );
         };
 
+        let bgWatcherId = null;
+        async function startBackgroundRadar() {
+            const isNative = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+            if (!isNative || !window.Capacitor.Plugins.BackgroundGeolocation || bgWatcherId) return;
+
+            const { BackgroundGeolocation } = window.Capacitor.Plugins;
+            try {
+                bgWatcherId = await BackgroundGeolocation.addWatcher(
+                    {
+                        backgroundMessage: "M.I.B. sta cercando segreti intorno a te.",
+                        backgroundTitle: "Radar M.I.B. attivo",
+                        requestPermissions: true,
+                        stale: false,
+                        distanceFilter: 100
+                    },
+                    (pos, err) => {
+                        if (err) {
+                            console.log("Errore GPS background:", err);
+                            return;
+                        }
+                        if (pos) {
+                            location = { lat: pos.latitude, lng: pos.longitude };
+                            updatePresence();
+                        }
+                    }
+                );
+            } catch (e) {
+                console.log("Impossibile avviare GPS background:", e);
+            }
+        }
+
         function initFirebaseAndAuth() {
             try {
                 const app = initializeApp(USER_FIREBASE_CONFIG);
                 db = getFirestore(app);
                 
                 // INIZIALIZZA IL SERVIZIO MESSAGGISTICA
-                try {
-    if (!(window.Capacitor && window.Capacitor.isNative)) {
-        messaging = getMessaging(app);
-    }
-    setupFCMNotifications();
-} catch (err) {
-                    console.log("Servizio FCM non supportato su questo browser.", err);
+                const isNativeApp = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+                if (!isNativeApp) {
+                    try {
+                        messaging = getMessaging(app);
+                    } catch (err) {
+                        console.log("Servizio FCM Web non supportato.", err);
+                    }
                 }
+                setupFCMNotifications().finally(() => {
+                    setupLocalNotifications();
+                });
+            
 
                 const auth = getAuth(app);
                 onAuthStateChanged(auth, (user) => {
@@ -1164,7 +1200,6 @@
 
         window.onload = function() {
             initFirebaseAndAuth();
-            setupLocalNotifications();
             document.getElementById('send-button').addEventListener('click', handleSendMessage);
             document.getElementById('message-input').addEventListener('input', updateUIState);
             document.getElementById('delay-value').addEventListener('input', updateUIState);
